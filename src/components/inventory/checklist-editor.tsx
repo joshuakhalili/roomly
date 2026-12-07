@@ -10,6 +10,7 @@ import {
   completeChecklist,
 } from "@/lib/actions/inventory";
 import { AreaSections } from "./area-sections";
+import { isExtraInventoryItem } from "@/lib/inventory-items";
 import { usePhotoSession } from "./photo-session";
 import { RatingBadge } from "./rating-picker";
 import { Button } from "@/components/ui/button";
@@ -98,9 +99,8 @@ export function ChecklistEditor({
     photosBySection.set(p.checklist_section_id, list);
   }
 
-  const firstSection = activeAreaId
-    ? sectionsByArea.get(activeAreaId)?.[0]
-    : undefined;
+  const activeSections = activeAreaId ? sectionsByArea.get(activeAreaId) ?? [] : [];
+  const firstSection = activeSections.find((section) => !isExtraInventoryItem(section)) ?? activeSections[0];
 
   /** Summary figures per area — the Report Summary table. */
   const summary = areas.map((area) => {
@@ -319,6 +319,7 @@ export function ChecklistEditor({
                     areaId={area.id}
                     sections={areaSections}
                     photosBySection={photosBySection}
+                    bookedSectionIds={maintenance?.bookedSectionIds}
                     readOnly={checklist.status === "completed"}
                   />
                 </div>

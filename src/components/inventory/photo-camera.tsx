@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ArrowRight, Camera, ImagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -27,17 +27,31 @@ export function PhotoCamera({
   const t = useTranslations();
   const { shots, photos, pending, failed, offline, addFiles, retry, discard } = session;
   const [selected, setSelected] = useState(initialSection);
+  const [showAllItems, setShowAllItems] = useState(
+    () => destinations.some((item) => item.id === initialSection && item.extra),
+  );
   const [camera, setCamera] = useState<"opening" | "ready" | "fallback">("opening");
   const [captureError, setCaptureError] = useState(false);
   const [taking, setTaking] = useState(false);
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [view, setView] = useState<HTMLVideoElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const setView = useCallback((node: HTMLVideoElement | null) => {
+    videoRef.current = node;
+    setMounted(node !== null);
+  }, []);
   const native = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
 
-  const index = Math.max(0, destinations.findIndex((item) => item.id === selected));
-  const destination = destinations[index];
+  const extraItems = destinations.filter((item) => item.extra &&
+    !photos.some((photo) => photo.checklist_section_id === item.id) &&
+    !shots.some((shot) => shot.sectionId === item.id));
+  const visibleItems = showAllItems || extraItems.length === destinations.length
+    ? destinations
+    : destinations.filter((item) => item.id === selected || !extraItems.includes(item));
+  const index = Math.max(0, visibleItems.findIndex((item) => item.id === selected));
+  const destination = visibleItems[index];
   const recent = shots.filter((shot) => shot.sectionId === destination?.id).slice(-6).reverse();
   const failures = shots.filter((shot) => shot.status === "failed");
   const review = recent.find((shot) => shot.id === reviewing);
@@ -50,8 +64,9 @@ export function PhotoCamera({
   }
 
   useEffect(() => {
-    if (!view) return;
-    const video = view;
+    const node = videoRef.current;
+    if (!mounted || !node) return;
+    const video = node;
     let disposed = false;
     let stream: MediaStream | undefined;
 
@@ -95,9 +110,10 @@ export function PhotoCamera({
       stream?.getTracks().forEach((track) => track.stop());
       video.srcObject = null;
     };
-  }, [attempt, view]);
+  }, [attempt, mounted]);
 
   async function capture() {
+    const view = videoRef.current;
     if (!view || !view.videoWidth || !destination || taking) return;
     const takenAt = Date.now();
     const canvas = document.createElement("canvas");
@@ -143,10 +159,17 @@ export function PhotoCamera({
               value={destination.id}
               onChange={(event) => select(event.target.value)}
             >
-              {destinations.map((item) => (
+              {visibleItems.map((item) => (
                 <option key={item.id} value={item.id}>{item.area} · {item.section}</option>
               ))}
             </select>
+            {extraItems.length > 0 && (
+              <button type="button" onClick={() => setShowAllItems(!showAllItems)}
+                aria-pressed={showAllItems}
+                className="block min-h-9 text-xs text-primary underline-offset-4 hover:underline">
+                {t(showAllItems ? "inventory.mainItems" : "inventory.extraItems", { count: extraItems.length })}
+              </button>
+            )}
           </div>
           <Button type="button" variant="outline" className="min-h-11" onClick={close}>
             {t("common.done")}
@@ -260,13 +283,13 @@ export function PhotoCamera({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant="ghost" className="min-h-11"
-              disabled={index === 0} onClick={() => select(destinations[index - 1].id)}>
+              disabled={index === 0} onClick={() => select(visibleItems[index - 1].id)}>
               <ArrowLeft aria-hidden />
               {t("common.previous")}
             </Button>
             <Button type="button" variant="outline" className="min-h-11"
-              disabled={index === destinations.length - 1}
-              onClick={() => select(destinations[index + 1].id)}>
+              disabled={index === visibleItems.length - 1}
+              onClick={() => select(visibleItems[index + 1].id)}>
               {t("inventory.nextPhotoItem")}
               <ArrowRight aria-hidden />
             </Button>

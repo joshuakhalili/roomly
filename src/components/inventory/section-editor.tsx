@@ -19,15 +19,19 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Camera, ImagePlus, Trash2, TriangleAlert } from "lucide-react";
+import { Camera, ImagePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import type { ChecklistPhoto, ChecklistSection, ConditionRating } from "@/lib/types";
 
 export function SectionEditor({
   section,
   photos,
+  removeEmpty,
+  removing,
 }: {
   section: ChecklistSection;
   photos: ChecklistPhoto[];
+  removeEmpty?: () => void;
+  removing?: boolean;
 }) {
   const t = useTranslations();
   const format = useFormatter();
@@ -84,6 +88,13 @@ export function SectionEditor({
       <CardContent className="flex flex-col gap-4 p-4">
         <div className="flex items-start justify-between gap-3">
           <p className="font-medium">{section.section_name}</p>
+          {removeEmpty && !condition && !cleanliness && !description && !flagged && (
+            <Button type="button" variant="ghost" className="min-h-11 text-muted-foreground"
+              disabled={removing} onClick={removeEmpty}>
+              <X aria-hidden />
+              {t("inventory.removeItem")}
+            </Button>
+          )}
           {flagged && (
             <TriangleAlert
               className="size-4 shrink-0 text-amber-600"

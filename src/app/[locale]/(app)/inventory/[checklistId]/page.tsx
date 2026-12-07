@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { isExtraInventoryItem } from "@/lib/inventory-items";
 import { byName } from "@/lib/utils";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
@@ -184,8 +185,14 @@ export default async function ChecklistPage({
   const hasBoth = (siblings ?? []).length === 2;
 
   const destinations = (areas ?? []).flatMap((area) =>
-    (sections ?? []).filter((section) => section.checklist_area_id === area.id)
-      .map((section) => ({ id: section.id, area: area.name, section: section.section_name })),
+    ((sections ?? []) as ChecklistSection[])
+      .filter((section) => section.checklist_area_id === area.id)
+      .map((section) => ({
+        id: section.id,
+        area: area.name,
+        section: section.section_name,
+        extra: isExtraInventoryItem(section) && !sectionIdsForJobs.has(section.id),
+      })),
   );
 
   return (

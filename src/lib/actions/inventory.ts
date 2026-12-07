@@ -204,6 +204,36 @@ export async function deleteSection(sectionId: string): Promise<ActionResult> {
   return { ok: true, data: undefined };
 }
 
+/** Quick removal is only for unused items. The regular removal flow warns
+ * explicitly before removing a section that contains inspection evidence. */
+export async function removeEmptySection(sectionId: string): Promise<ActionResult<boolean>> {
+  const auth = await requireAdmin();
+  if (!auth.ok) return auth;
+
+  const [photos, jobs] = await Promise.all([
+    auth.supabase.from("checklist_photos").select("id").eq("checklist_section_id", sectionId).limit(1),
+    auth.supabase.from("maintenance_jobs").select("id").eq("checklist_section_id", sectionId).limit(1),
+  ]);
+  const blocked = photos.error ?? jobs.error;
+  if (blocked) return { ok: false, error: friendlyError(blocked) };
+  if (photos.data?.length || jobs.data?.length) return { ok: true, data: false };
+
+  const { data, error } = await auth.supabase
+    .from("checklist_sections")
+    .delete()
+    .eq("id", sectionId)
+    .is("condition_rating", null)
+    .is("cleanliness_rating", null)
+    .is("description", null)
+    .eq("flagged_for_maintenance", false)
+    .select("id")
+    .maybeSingle();
+
+  if (error) return { ok: false, error: friendlyError(error) };
+  if (data) revalidatePath("/", "layout");
+  return { ok: true, data: Boolean(data) };
+}
+
 export async function deletePhoto(photoId: string): Promise<ActionResult> {
   const auth = await requireAdmin();
   if (!auth.ok) return auth;

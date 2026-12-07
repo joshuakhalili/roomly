@@ -11,6 +11,7 @@ export interface PhotoDestination {
   id: string;
   area: string;
   section: string;
+  extra?: boolean;
 }
 
 type Shot = {
