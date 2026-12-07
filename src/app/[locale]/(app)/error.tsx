@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/navigation";
+import { isOutdatedError, reloadForUpdate } from "@/lib/app-update";
 import { Button } from "@/components/ui/button";
 import { CloudOff, RotateCcw } from "lucide-react";
 
@@ -22,6 +23,8 @@ export default function ErrorPage({
 
   useEffect(() => {
     console.error(error);
+    // Retrying cannot help a page from an older release; a reload does.
+    if (isOutdatedError(error)) reloadForUpdate();
   }, [error]);
 
   return (

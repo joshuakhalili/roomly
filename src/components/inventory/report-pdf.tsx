@@ -74,8 +74,8 @@ const styles = StyleSheet.create({
     padding: 8,
     marginBottom: 8,
   },
-  photoGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 6 },
-  photoBox: { width: "31%", marginRight: "2%", marginBottom: 6 },
+  photoRow: { flexDirection: "row", marginTop: 6 },
+  photoBox: { width: "31%", marginRight: "2%" },
   photo: { width: "100%", height: 90, objectFit: "cover", borderRadius: 3 },
   caption: { fontSize: 6, color: "#64748b", marginTop: 2 },
   muted: { color: "#64748b" },
@@ -97,7 +97,7 @@ export interface PdfSection {
   cleanliness: ConditionRating | null;
   description: string | null;
   flagged: boolean;
-  photos: { url: string; takenAt: string }[];
+  photos: { image: Blob; takenAt: string }[];
 }
 
 export interface PdfArea {
@@ -118,6 +118,22 @@ export interface PdfReportData {
   detectors: { type: string; location: string | null; tested: boolean }[];
   declarations: { role: string; name: string; signedAt: string }[];
   labels: Record<string, string>;
+}
+
+const PHOTOS_PER_ROW = 3;
+
+/**
+ * Sections up to this size stay on one page. A block told not to split that
+ * is taller than the page does not move on: its photos run off the bottom
+ * edge and are lost from the report.
+ */
+const MAX_UNSPLIT_PHOTOS = 12;
+
+function photoRows<T>(photos: T[]): T[][] {
+  const rows: T[][] = [];
+  for (let i = 0; i < photos.length; i += PHOTOS_PER_ROW)
+    rows.push(photos.slice(i, i + PHOTOS_PER_ROW));
+  return rows;
 }
 
 const Badge = ({ value }: { value: ConditionRating | null }) =>
@@ -256,7 +272,11 @@ export function ReportPdf({ data }: { data: PdfReportData }) {
         <Page key={area.name} size="A4" style={styles.page}>
           <Text style={styles.h2}>{area.name}</Text>
           {area.sections.map((section) => (
-            <View key={section.name} style={styles.sectionCard} wrap={false}>
+            <View
+              key={section.name}
+              style={styles.sectionCard}
+              wrap={section.photos.length > MAX_UNSPLIT_PHOTOS}
+            >
               <View style={[styles.row, { justifyContent: "space-between" }]}>
                 <Text style={{ fontFamily: "Helvetica-Bold" }}>
                   {section.name}
@@ -277,17 +297,17 @@ export function ReportPdf({ data }: { data: PdfReportData }) {
                 </Text>
               ) : null}
 
-              {section.photos.length > 0 && (
-                <View style={styles.photoGrid}>
-                  {section.photos.map((photo, i) => (
+              {photoRows(section.photos).map((row, r) => (
+                <View key={r} style={styles.photoRow} wrap={false}>
+                  {row.map((photo, i) => (
                     <View key={i} style={styles.photoBox}>
                       {/* eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image takes no alt */}
-                      <Image src={photo.url} style={styles.photo} />
+                      <Image src={photo.image} style={styles.photo} />
                       <Text style={styles.caption}>{photo.takenAt}</Text>
                     </View>
                   ))}
                 </View>
-              )}
+              ))}
             </View>
           ))}
           <Footer data={data} />

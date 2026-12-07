@@ -411,6 +411,7 @@
     "notStarted": "尚未开始",
     "notStartedCount": "{count, plural, other {# 间未开始}}",
     "completeOf": "{total} 间中已完成 {done} 间",
+    "exportPhotosMissing": "有 {count} 张照片未能加入报告。PDF 已下载，但未保存为永久记录，原始照片不会受影响。请重试。",
     "exportNotArchived": "PDF 已下载，但存档副本保存失败。在保存成功之前，原始照片不会被删除。"
   },
   "analytics": {
@@ -487,6 +488,9 @@
     "done": "完成"
   },
   "pwa": {
+    "updateReady": "Roomly 已更新。",
+    "refresh": "刷新",
+    "updateNeeded": "Roomly 已更新。请刷新页面后重试。",
     "installTitle": "添加到主屏幕",
     "installBody": "点击「分享」按钮，然后选择「添加到主屏幕」，即可像应用一样使用。",
     "dismiss": "知道了"

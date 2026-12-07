@@ -49,6 +49,9 @@ export async function proxy(request: NextRequest) {
   // Cron routes authenticate with CRON_SECRET, also no session involved.
   if (pathname.startsWith("/api/cron/")) return NextResponse.next();
 
+  // Only a build id, and an open page must be able to ask after signing out.
+  if (pathname === "/api/version") return NextResponse.next();
+
   // Run the locale middleware first so the response carries its cookies
   // and rewrites; the auth check below then adds to that same response.
   const response = handleI18n(request);

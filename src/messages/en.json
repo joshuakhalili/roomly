@@ -411,6 +411,7 @@
     "notStarted": "Not started",
     "notStartedCount": "{count, plural, one {# not started} other {# not started}}",
     "completeOf": "{done} of {total} complete",
+    "exportPhotosMissing": "{count, plural, one {# photo} other {# photos}} could not be included. The PDF has downloaded, but it was not saved as the permanent record, so the original photos are safe. Try again.",
     "exportNotArchived": "Your PDF has downloaded, but the archived copy could not be saved. The original photos will not be removed until it is."
   },
   "analytics": {
@@ -487,6 +488,9 @@
     "done": "Done"
   },
   "pwa": {
+    "updateReady": "Roomly has been updated.",
+    "refresh": "Refresh",
+    "updateNeeded": "Roomly has been updated. Refresh the page and try again.",
     "installTitle": "Add to your home screen",
     "installBody": "Tap the Share button, then “Add to Home Screen” to use this like an app.",
     "dismiss": "Got it"
