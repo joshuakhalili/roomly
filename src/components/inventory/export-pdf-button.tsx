@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { FileDown } from "lucide-react";
 import { loadReportPhotos } from "./report-photos";
+import { usePhotoSession } from "./photo-session";
 import type { PdfReportData, PdfArea } from "./report-pdf";
 import type {
   ChecklistArea,
@@ -30,7 +31,6 @@ import type {
   ChecklistDetector,
   ChecklistKey,
   ChecklistMeter,
-  ChecklistPhoto,
   ChecklistSection,
 } from "@/lib/types";
 
@@ -66,7 +66,6 @@ export function ExportPdfButton({
   meta,
   areas,
   sections,
-  photos,
   meters,
   keys,
   detectors,
@@ -83,7 +82,6 @@ export function ExportPdfButton({
   };
   areas: ChecklistArea[];
   sections: ChecklistSection[];
-  photos: ChecklistPhoto[];
   meters: ChecklistMeter[];
   keys: ChecklistKey[];
   detectors: ChecklistDetector[];
@@ -92,6 +90,7 @@ export function ExportPdfButton({
   const t = useTranslations();
   const format = useFormatter();
   const router = useRouter();
+  const { photos, pending, failed } = usePhotoSession();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -291,7 +290,7 @@ export function ExportPdfButton({
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
-        <Button disabled={busy} variant="outline">
+        <Button disabled={busy || pending > 0 || failed > 0} variant="outline">
           <FileDown className="size-4" aria-hidden />
           {busy ? t("inventory.generating") : t("inventory.exportPdf")}
         </Button>

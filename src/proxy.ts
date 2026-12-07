@@ -52,6 +52,9 @@ export async function proxy(request: NextRequest) {
   // Only a build id, and an open page must be able to ask after signing out.
   if (pathname === "/api/version") return NextResponse.next();
 
+  // The upload endpoint authenticates and checks the destination itself.
+  if (pathname === "/api/inventory/photos") return NextResponse.next();
+
   // Run the locale middleware first so the response carries its cookies
   // and rewrites; the auth check below then adds to that same response.
   const response = handleI18n(request);

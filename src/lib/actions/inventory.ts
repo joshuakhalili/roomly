@@ -12,10 +12,8 @@ import {
 import { PDF_BUCKET } from "@/lib/types";
 import type { ChecklistType, ConditionRating } from "@/lib/types";
 import { organizationStoragePath } from "@/lib/organization";
-import { IMAGE_MIME_TYPES, inspectUpload } from "@/lib/security/files";
 
 const PHOTO_BUCKET = "inventory-photos";
-const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 const SIGNED_URL_TTL_SECONDS = 600; // long enough to work through a whole area
 const CHECKLIST_TYPES: ChecklistType[] = ["baseline", "check_in", "check_out"];
 
@@ -204,71 +202,6 @@ export async function deleteSection(sectionId: string): Promise<ActionResult> {
 
   revalidatePath("/", "layout");
   return { ok: true, data: undefined };
-}
-
-/**
- * Uploads one photo against a section.
- *
- * `taken_at` is sent by the client from the file's own lastModified date, so
- * a photo shot in the morning and uploaded that evening still carries the
- * time it was actually taken — which is the whole point of a dated record.
- */
-export async function uploadPhoto(
-  formData: FormData,
-): Promise<ActionResult<{ id: string }>> {
-  const auth = await requireAdmin();
-  if (!auth.ok) return auth;
-
-  const sectionId = optionalText(formData.get("section_id"));
-  const file = formData.get("file");
-  const takenAt = optionalText(formData.get("taken_at"));
-
-  if (!sectionId) return { ok: false, error: "Missing section." };
-  if (!(file instanceof File) || file.size === 0)
-    return { ok: false, error: "No photo provided." };
-  if (file.size > MAX_PHOTO_BYTES)
-    return { ok: false, error: "That photo is larger than 12MB." };
-
-  const inspected = await inspectUpload(file, IMAGE_MIME_TYPES);
-  if (!inspected.ok) return inspected;
-
-  const path = organizationStoragePath(
-    auth.organizationId,
-    sectionId,
-    `${Date.now()}-${inspected.safeName}`,
-  );
-
-  const { error: uploadError } = await auth.supabase.storage
-    .from(PHOTO_BUCKET)
-    .upload(path, file, { contentType: inspected.contentType });
-
-  if (uploadError)
-    return { ok: false, error: "The photo could not be uploaded." };
-
-  const { count } = await auth.supabase
-    .from("checklist_photos")
-    .select("id", { count: "exact", head: true })
-    .eq("checklist_section_id", sectionId);
-
-  const { data, error } = await auth.supabase
-    .from("checklist_photos")
-    .insert({
-      checklist_section_id: sectionId,
-      storage_path: `${PHOTO_BUCKET}/${path}`,
-      taken_at: takenAt ?? new Date().toISOString(),
-      file_size: file.size,
-      sort_order: (count ?? 0) + 1,
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    await auth.supabase.storage.from(PHOTO_BUCKET).remove([path]);
-    return { ok: false, error: friendlyError(error) };
-  }
-
-  revalidatePath("/", "layout");
-  return { ok: true, data: { id: data.id } };
 }
 
 export async function deletePhoto(photoId: string): Promise<ActionResult> {

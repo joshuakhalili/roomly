@@ -997,3 +997,22 @@
 .directory-monogram[data-hue="3"] {
   background: linear-gradient(135deg, oklch(0.64 0.15 340), var(--shell));
 }
+
+.photo-camera[data-state] {
+  animation: none;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 100%;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 0;
+}
+
+@media (min-width: 640px) {
+  .photo-camera[data-state] {
+    max-width: 42rem;
+    height: min(48rem, calc(100dvh - 2rem));
+    border-radius: var(--radius-xl);
+  }
+}

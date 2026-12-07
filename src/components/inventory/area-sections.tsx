@@ -6,6 +6,7 @@ import { useRouter } from "@/i18n/navigation";
 import { toast } from "sonner";
 import { addSection, deleteSection } from "@/lib/actions/inventory";
 import { SectionEditor } from "./section-editor";
+import { usePhotoSession } from "./photo-session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ export function AreaSections({
 }) {
   const t = useTranslations();
   const router = useRouter();
+  const { shots } = usePhotoSession();
   const [isPending, startTransition] = useTransition();
   const [tailoring, setTailoring] = useState(false);
   const [focused, setFocused] = useState(sections[0]?.id);
@@ -136,7 +138,7 @@ export function AreaSections({
               variant="destructive"
               size="sm"
               onClick={removeChosen}
-              disabled={isPending}
+              disabled={isPending || shots.some((shot) => shot.status !== "saved" && chosen.has(shot.sectionId))}
             >
               <Trash2 className="size-4" aria-hidden />
               {t("inventory.removeSelected", { count: chosen.size })}
