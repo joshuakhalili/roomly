@@ -38,6 +38,11 @@ const nextConfig: NextConfig = {
   // every deploy and tells you nothing when something looks wrong in
   // production but not locally.
   env: {
+    // Compared with /api/version to spot a page left open across a release.
+    APP_BUILD_ID:
+      process.env.VERCEL_DEPLOYMENT_ID ??
+      process.env.VERCEL_GIT_COMMIT_SHA ??
+      "local",
     APP_VERSION: version,
     APP_COMMIT: (process.env.VERCEL_GIT_COMMIT_SHA ?? "local").slice(0, 7),
     APP_ENV: process.env.VERCEL_ENV ?? "development",

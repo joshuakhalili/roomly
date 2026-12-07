@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations, useFormatter } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { toast } from "sonner";
-import { getPhotoUrls, recordPdfExport } from "@/lib/actions/inventory";
+import { recordPdfExport } from "@/lib/actions/inventory";
+import { isOutdated, isOutdatedError, reloadForUpdate } from "@/lib/app-update";
 import { createClient } from "@/lib/supabase/client";
 import { PDF_BUCKET } from "@/lib/types";
 import { organizationStoragePath } from "@/lib/organization";
@@ -21,6 +22,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { FileDown } from "lucide-react";
+import { loadReportPhotos } from "./report-photos";
 import type { PdfReportData, PdfArea } from "./report-pdf";
 import type {
   ChecklistArea,
@@ -31,6 +33,9 @@ import type {
   ChecklistPhoto,
   ChecklistSection,
 } from "@/lib/types";
+
+/** Remembers a confirmed export across the reload that a new release needs. */
+const RESUME_KEY = "roomly-resume-export";
 
 /**
  * Hands a generated file to the browser.
@@ -88,15 +93,27 @@ export function ExportPdfButton({
   const format = useFormatter();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+
+  /** Reloads onto the live release, then picks this export up again. */
+  function resumeAfterUpdate() {
+    try {
+      sessionStorage.setItem(RESUME_KEY, checklistId);
+    } catch {
+      return false;
+    }
+    if (reloadForUpdate()) return true;
+    sessionStorage.removeItem(RESUME_KEY);
+    return false;
+  }
 
   async function generate() {
     setBusy(true);
     try {
-      // Photos live in private buckets. Sign them all in one batch, then let
-      // react-pdf fetch each while it lays the document out.
-      const allPaths = photos.map((p) => p.storage_path);
-      const signed = allPaths.length ? await getPhotoUrls(allPaths) : null;
-      const urlMap = signed?.ok ? signed.data : {};
+      if ((await isOutdated()) && resumeAfterUpdate()) return;
+
+      const images = await loadReportPhotos(photos.map((p) => p.storage_path));
+      const missing = photos.filter((p) => !images.has(p.storage_path)).length;
 
       const shortDate = (iso: string) =>
         format.dateTime(new Date(iso), { dateStyle: "short" });
@@ -112,14 +129,13 @@ export function ExportPdfButton({
             description: s.description,
             flagged: s.flagged_for_maintenance,
             photos: photos
-              .filter(
-                (p) =>
-                  p.checklist_section_id === s.id && urlMap[p.storage_path],
-              )
-              .map((p) => ({
-                url: urlMap[p.storage_path],
-                takenAt: shortDate(p.taken_at),
-              })),
+              .filter((p) => p.checklist_section_id === s.id)
+              .flatMap((p) => {
+                const image = images.get(p.storage_path);
+                return image
+                  ? [{ image, takenAt: shortDate(p.taken_at) }]
+                  : [];
+              }),
           })),
       }));
 
@@ -199,6 +215,13 @@ export function ExportPdfButton({
          done, and nothing to show for it. */
       downloadBlob(blob, `${meta.roomName} - ${meta.type}.pdf`);
 
+      /* Filing a report is what lets the originals be deleted, so one with
+         photos missing is handed over but never filed. */
+      if (missing > 0) {
+        toast.error(t("inventory.exportPhotosMissing", { count: missing }));
+        return;
+      }
+
       /* Uploaded straight from the browser rather than through a Server
          Action. An action is a POST to the app, and Next caps that body at
          1MB by default while Vercel caps it at 4.5MB regardless — and a full
@@ -230,12 +253,17 @@ export function ExportPdfButton({
       }
 
       toast.success(t("common.saved"));
+      setOpen(false);
       router.refresh();
     } catch (error) {
       /* Logged as well as shown. This was a bare catch with a generic
          message, which meant a failure here left nothing behind to work out
          why — the one thing you need when a report will not generate. */
       console.error("PDF export failed", error);
+      if (isOutdatedError(error)) {
+        if (!resumeAfterUpdate()) toast.error(t("pwa.updateNeeded"));
+        return;
+      }
       toast.error(
         error instanceof Error ? error.message : t("common.error"),
       );
@@ -244,8 +272,24 @@ export function ExportPdfButton({
     }
   }
 
+  // Already confirmed before the reload, so it carries on without asking twice.
+  const resume = useRef(generate);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        if (sessionStorage.getItem(RESUME_KEY) !== checklistId) return;
+        sessionStorage.removeItem(RESUME_KEY);
+      } catch {
+        return;
+      }
+      setOpen(true);
+      void resume.current();
+    });
+    return () => clearTimeout(timer);
+  }, [checklistId]);
+
   return (
-    <AlertDialog>
+    <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger asChild>
         <Button disabled={busy} variant="outline">
           <FileDown className="size-4" aria-hidden />
@@ -274,7 +318,7 @@ export function ExportPdfButton({
             }}
             disabled={busy}
           >
-            {t("inventory.exportPdf")}
+            {busy ? t("inventory.generating") : t("inventory.exportPdf")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

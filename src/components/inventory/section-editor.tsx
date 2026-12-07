@@ -11,6 +11,7 @@ import {
   deletePhoto,
   getPhotoUrls,
 } from "@/lib/actions/inventory";
+import { isOutdatedError } from "@/lib/app-update";
 import { RatingPicker } from "./rating-picker";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -95,8 +96,10 @@ export function SectionEditor({
 
         const result = await uploadPhoto(formData);
         if (!result.ok) toast.error(result.error);
-      } catch {
-        toast.error(t("common.error"));
+      } catch (error) {
+        toast.error(
+          t(isOutdatedError(error) ? "pwa.updateNeeded" : "common.error"),
+        );
       } finally {
         setUploading((n) => n - 1);
       }

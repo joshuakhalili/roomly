@@ -6,6 +6,7 @@ import { CommandMenu } from "@/components/nav/command-menu";
 import { NewMenu } from "@/components/nav/new-menu";
 import { UserMenu } from "@/components/nav/user-menu";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
+import { UpdateNotice } from "@/components/pwa/update-notice";
 import { createClient } from "@/lib/supabase/server";
 import { Logo } from "@/components/brand/logo";
 
@@ -98,6 +99,7 @@ export default async function AppLayout({
 
       <BottomNav />
       <InstallPrompt />
+      <UpdateNotice />
     </div>
   );
 }
