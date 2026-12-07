@@ -5,9 +5,11 @@ import { version } from "./package.json";
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 const isDevelopment = process.env.NODE_ENV === "development";
 
+// The inventory PDF renderer uses WebAssembly for layout. The active document
+// keeps its policy when users navigate to a checklist via client-side links.
 const contentSecurityPolicy = `
   default-src 'self';
-  script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://*.challenges.cloudflare.com;
+  script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDevelopment ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com https://*.challenges.cloudflare.com;
   style-src 'self' 'unsafe-inline';
   img-src 'self' data: blob: https://*.supabase.co;
   font-src 'self' data:;
