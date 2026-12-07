@@ -4,52 +4,44 @@ import { useState, useTransition, useRef, useEffect } from "react";
 import { useTranslations, useFormatter } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { toast } from "sonner";
-import imageCompression from "browser-image-compression";
 import {
   updateSection,
-  uploadPhoto,
   deletePhoto,
   getPhotoUrls,
 } from "@/lib/actions/inventory";
 import { isOutdatedError } from "@/lib/app-update";
 import { RatingPicker } from "./rating-picker";
+import { usePhotoSession } from "./photo-session";
+import { PhotoThumbnail } from "./photo-thumbnail";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { Camera, ImagePlus, Trash2, TriangleAlert } from "lucide-react";
+import { Camera, ImagePlus, Trash2, TriangleAlert, X } from "lucide-react";
 import type { ChecklistPhoto, ChecklistSection, ConditionRating } from "@/lib/types";
-
-/**
- * Photos are compressed in the browser before upload.
- *
- * A condition report needs enough detail to show a scuff, not print
- * resolution. Raw phone photos run 3–5MB each and a full report can carry
- * hundreds — that would exhaust the storage tier within a couple of
- * tenancies. ~1600px on the long edge keeps damage clearly visible.
- */
-const COMPRESSION_OPTIONS = {
-  maxSizeMB: 0.5,
-  maxWidthOrHeight: 1600,
-  useWebWorker: true,
-};
 
 export function SectionEditor({
   section,
   photos,
+  removeEmpty,
+  removing,
 }: {
   section: ChecklistSection;
   photos: ChecklistPhoto[];
+  removeEmpty?: () => void;
+  removing?: boolean;
 }) {
   const t = useTranslations();
   const format = useFormatter();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [uploading, setUploading] = useState(0);
+  const { shots, openCamera, addFiles, removeSaved } = usePhotoSession();
+  const [viewing, setViewing] = useState<ChecklistPhoto | null>(null);
+  const local = new Map(shots.filter((shot) => shot.sectionId === section.id).map((shot) => [shot.id, shot.preview]));
   const [urls, setUrls] = useState<Record<string, string>>({});
   const fileRef = useRef<HTMLInputElement>(null);
-  const cameraRef = useRef<HTMLInputElement>(null);
 
   // Local copies so the pills respond instantly rather than waiting on a
   // round trip — the save happens in the background.
@@ -61,17 +53,24 @@ export function SectionEditor({
   // Photos live in a private bucket, so each needs a signed URL to display.
   // Keyed on the paths themselves so this only re-runs when the set of
   // photos actually changes, not on every render of the parent.
-  const photoPaths = photos.map((p) => p.storage_path).join(",");
+  const photoPaths = JSON.stringify(photos.filter((p) => !local.has(p.id)).map((p) => p.storage_path));
   useEffect(() => {
-    if (!photoPaths) return;
+    const paths = JSON.parse(photoPaths) as string[];
+    if (!paths.length) return;
     let cancelled = false;
-    getPhotoUrls(photoPaths.split(",")).then((res) => {
-      if (!cancelled && res.ok) setUrls(res.data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [photoPaths]);
+    async function sign() {
+      for (let offset = 0; offset < paths.length && !cancelled; offset += 100) {
+        try {
+          const res = await getPhotoUrls(paths.slice(offset, offset + 100));
+          if (!cancelled && res.ok) setUrls((prior) => ({ ...prior, ...res.data }));
+        } catch (error) {
+          if (!cancelled && isOutdatedError(error)) toast.error(t("pwa.updateNeeded"));
+        }
+      }
+    }
+    void sign();
+    return () => { cancelled = true; };
+  }, [photoPaths, t]);
 
   function save(values: Parameters<typeof updateSection>[1]) {
     startTransition(async () => {
@@ -80,34 +79,8 @@ export function SectionEditor({
     });
   }
 
-  async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    const list = Array.from(files);
-    setUploading(list.length);
-
-    for (const file of list) {
-      try {
-        const compressed = await imageCompression(file, COMPRESSION_OPTIONS);
-        const formData = new FormData();
-        formData.set("section_id", section.id);
-        formData.set("file", compressed, file.name);
-        // Prefer the file's own timestamp over upload time.
-        formData.set("taken_at", new Date(file.lastModified).toISOString());
-
-        const result = await uploadPhoto(formData);
-        if (!result.ok) toast.error(result.error);
-      } catch (error) {
-        toast.error(
-          t(isOutdatedError(error) ? "pwa.updateNeeded" : "common.error"),
-        );
-      } finally {
-        setUploading((n) => n - 1);
-      }
-    }
-
-    if (fileRef.current) fileRef.current.value = "";
-    if (cameraRef.current) cameraRef.current.value = "";
-    router.refresh();
+  function photoUrl(photo: ChecklistPhoto) {
+    return local.get(photo.id) ?? urls[photo.storage_path];
   }
 
   return (
@@ -115,6 +88,13 @@ export function SectionEditor({
       <CardContent className="flex flex-col gap-4 p-4">
         <div className="flex items-start justify-between gap-3">
           <p className="font-medium">{section.section_name}</p>
+          {removeEmpty && !condition && !cleanliness && !description && !flagged && (
+            <Button type="button" variant="ghost" className="min-h-11 text-muted-foreground"
+              disabled={removing} onClick={removeEmpty}>
+              <X aria-hidden />
+              {t("inventory.removeItem")}
+            </Button>
+          )}
           {flagged && (
             <TriangleAlert
               className="size-4 shrink-0 text-amber-600"
@@ -171,99 +151,85 @@ export function SectionEditor({
           </Label>
         </div>
 
-        {/* Photos */}
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t("inventory.photoCount", { count: photos.length })}
-            </span>
-            <div className="ml-auto flex gap-2">
-              {/* capture="environment" opens the rear camera directly on a
-                  phone, which is how these are taken in practice. */}
-              <input
-                ref={cameraRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                hidden
-                onChange={(e) => handleFiles(e.target.files)}
-              />
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                multiple
-                hidden
-                onChange={(e) => handleFiles(e.target.files)}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => cameraRef.current?.click()}
-                disabled={uploading > 0}
-              >
-                <Camera className="size-4" aria-hidden />
+        <section className="flex flex-col gap-3 border-t pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">{t("inventory.photoCount", { count: photos.length })}</p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                addFiles(section.id, Array.from(event.currentTarget.files ?? []));
+                event.currentTarget.value = "";
+              }}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" className="min-h-11" onClick={() => openCamera(section.id)}>
+                <Camera aria-hidden />
                 {t("inventory.takePhoto")}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading > 0}
-              >
-                <ImagePlus className="size-4" aria-hidden />
+              <Button type="button" variant="outline" className="min-h-11" onClick={() => fileRef.current?.click()}>
+                <ImagePlus aria-hidden />
                 {t("inventory.addPhotos")}
               </Button>
             </div>
           </div>
 
-          {uploading > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {t("documents.uploading")} ({uploading})
-            </p>
-          )}
-
           {photos.length > 0 && (
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-              {photos.map((photo) => (
-                <li key={photo.id} className="group relative">
-                  {urls[photo.storage_path] ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- signed URLs expire, so the optimiser can't cache them
-                    <img
-                      src={urls[photo.storage_path]}
-                      alt={photo.caption ?? section.section_name}
-                      className="aspect-square w-full rounded-md object-cover"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="aspect-square w-full animate-pulse rounded-md bg-muted" />
-                  )}
-                  <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate rounded-b-md bg-black/60 px-1 py-0.5 text-[10px] text-white">
-                    {format.dateTime(new Date(photo.taken_at), {
-                      dateStyle: "short",
-                    })}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      startTransition(async () => {
-                        const res = await deletePhoto(photo.id);
-                        if (!res.ok) toast.error(res.error);
-                        else router.refresh();
-                      })
-                    }
-                    className="absolute right-1 top-1 rounded bg-black/60 p-1 text-white opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100"
-                    aria-label={t("common.delete")}
+              {photos.map((photo, index) => (
+                <li key={photo.id} className="min-w-0">
+                  <button type="button" className="block aspect-square w-full overflow-hidden rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={t("inventory.viewPhoto", { number: index + 1 })}
+                    onClick={() => setViewing(photo)}
                   >
-                    <Trash2 className="size-3" aria-hidden />
+                    <PhotoThumbnail src={photoUrl(photo)} alt="" />
                   </button>
+                  <p className="mt-1 truncate text-center text-xs text-muted-foreground">
+                    {format.dateTime(new Date(photo.taken_at), { dateStyle: "short" })}
+                  </p>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </section>
+
+        {viewing && (
+          <Dialog open onOpenChange={(open) => { if (!open) setViewing(null); }}>
+            <DialogContent className="sm:max-w-2xl">
+              <DialogTitle className="pr-8">{section.section_name}</DialogTitle>
+              <DialogDescription className="sr-only">{t("inventory.photos")}</DialogDescription>
+              {photoUrl(viewing) ? (
+                // eslint-disable-next-line @next/next/no-img-element -- local preview or private signed URL
+                <img src={photoUrl(viewing)} alt={viewing.caption ?? section.section_name} className="max-h-[70dvh] w-full rounded-md object-contain" />
+              ) : (
+                <p role="status" className="text-muted-foreground">{t("inventory.photoUnavailable")}</p>
+              )}
+              <Button type="button" variant="destructive" className="min-h-11 justify-self-start"
+                disabled={isPending}
+                onClick={() => {
+                  if (!window.confirm(t("inventory.photoRemoveConfirm"))) return;
+                  startTransition(async () => {
+                    try {
+                      const res = await deletePhoto(viewing.id);
+                      if (!res.ok) { toast.error(res.error); return; }
+                      removeSaved(viewing.id);
+                      setViewing(null);
+                      router.refresh();
+                    } catch (error) {
+                      toast.error(t(isOutdatedError(error) ? "pwa.updateNeeded" : "common.error"));
+                    }
+                  });
+                }}
+              >
+                <Trash2 aria-hidden />
+                {t("common.delete")}
+              </Button>
+            </DialogContent>
+          </Dialog>
+        )}
       </CardContent>
     </Card>
   );

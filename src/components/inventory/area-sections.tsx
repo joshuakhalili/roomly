@@ -4,8 +4,11 @@ import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/i18n/navigation";
 import { toast } from "sonner";
-import { addSection, deleteSection } from "@/lib/actions/inventory";
+import { addSection, deleteSection, removeEmptySection } from "@/lib/actions/inventory";
 import { SectionEditor } from "./section-editor";
+import { usePhotoSession } from "./photo-session";
+import { hasInventoryNotes, isExtraInventoryItem } from "@/lib/inventory-items";
+import { isOutdatedError } from "@/lib/app-update";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -30,20 +33,36 @@ export function AreaSections({
   areaId,
   sections,
   photosBySection,
+  bookedSectionIds,
   readOnly,
 }: {
   areaId: string;
   sections: ChecklistSection[];
   photosBySection: Map<string, ChecklistPhoto[]>;
+  bookedSectionIds?: string[];
   readOnly: boolean;
 }) {
   const t = useTranslations();
   const router = useRouter();
+  const { shots } = usePhotoSession();
   const [isPending, startTransition] = useTransition();
   const [tailoring, setTailoring] = useState(false);
-  const [focused, setFocused] = useState(sections[0]?.id);
-  const active =
-    sections.find((section) => section.id === focused) ?? sections[0];
+  const [focused, setFocused] = useState<string>();
+  const [showExtra, setShowExtra] = useState(false);
+  const [removed, setRemoved] = useState<string[]>([]);
+
+  const current = sections.filter((section) => !removed.includes(section.id));
+  function hasContent(section: ChecklistSection) {
+    return hasInventoryNotes(section) ||
+      Boolean(photosBySection.get(section.id)?.length) ||
+      Boolean(bookedSectionIds?.includes(section.id)) ||
+      shots.some((shot) => shot.sectionId === section.id);
+  }
+  const extras = current.filter((section) => isExtraInventoryItem(section) && !hasContent(section));
+  const visible = showExtra || readOnly || extras.length === current.length
+    ? current
+    : current.filter((section) => section.id === focused || !extras.includes(section));
+  const active = visible.find((section) => section.id === focused) ?? visible[0];
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -58,6 +77,8 @@ export function AreaSections({
   }
 
   function removeChosen() {
+    if (chosenWithContent && !window.confirm(t("inventory.removeWarning", { count: chosenWithContent })))
+      return;
     startTransition(async () => {
       for (const id of chosen) {
         const result = await deleteSection(id);
@@ -89,15 +110,28 @@ export function AreaSections({
     });
   }
 
-  // A section holding photos or ratings is real work — warn before losing it.
-  const chosenWithContent = [...chosen].filter((id) => {
-    const s = sections.find((x) => x.id === id);
-    return (
-      (photosBySection.get(id)?.length ?? 0) > 0 ||
-      s?.condition_rating ||
-      s?.description
-    );
-  }).length;
+  const chosenWithContent = current.filter((section) => chosen.has(section.id) && hasContent(section)).length;
+  const hasPendingPhotos = shots.some((shot) => shot.status !== "saved" && chosen.has(shot.sectionId));
+
+  function removeUnused(sectionId: string) {
+    startTransition(async () => {
+      try {
+        const result = await removeEmptySection(sectionId);
+        if (!result.ok) { toast.error(result.error); return; }
+        if (!result.data) {
+          toast.error(t("inventory.itemHasWork"));
+          router.refresh();
+          return;
+        }
+        setRemoved((ids) => [...ids, sectionId]);
+        const position = visible.findIndex((item) => item.id === sectionId);
+        setFocused((visible[position + 1] ?? visible[position - 1])?.id);
+        router.refresh();
+      } catch (error) {
+        toast.error(t(isOutdatedError(error) ? "pwa.updateNeeded" : "common.error"));
+      }
+    });
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -136,7 +170,7 @@ export function AreaSections({
               variant="destructive"
               size="sm"
               onClick={removeChosen}
-              disabled={isPending}
+              disabled={isPending || hasPendingPhotos}
             >
               <Trash2 className="size-4" aria-hidden />
               {t("inventory.removeSelected", { count: chosen.size })}
@@ -203,7 +237,7 @@ export function AreaSections({
         // Compact list while tailoring: the job is choosing what to keep,
         // not filling anything in.
         <ul className="flex flex-col gap-1">
-          {sections.map((section) => {
+          {current.map((section) => {
             const photoCount = photosBySection.get(section.id)?.length ?? 0;
             return (
               <li key={section.id}>
@@ -232,43 +266,56 @@ export function AreaSections({
           })}
         </ul>
       ) : (
-        <div className="inspection-workspace">
-          <nav
-            className="inspection-index"
-            aria-label={t("inventory.sections")}
-          >
-            {sections.map((section, index) => (
-              <button
-                type="button"
-                key={section.id}
-                aria-pressed={active?.id === section.id}
-                onClick={() => setFocused(section.id)}
-              >
-                <span className="text-xs tabular-nums text-muted-foreground">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <span>{section.section_name}</span>
-                {section.condition_rating && (
-                  <span
-                    aria-label={t("workspace.ready")}
-                    className="ml-auto text-primary"
-                  >
-                    ✓
+        <>
+          {!readOnly && extras.length > 0 && extras.length < current.length && (
+            <Button type="button" variant="ghost" className="min-h-11 self-start text-primary"
+              aria-pressed={showExtra} onClick={() => {
+                if (showExtra && extras.some((item) => item.id === focused)) setFocused(undefined);
+                setShowExtra(!showExtra);
+              }}>
+              {t(showExtra ? "inventory.mainItems" : "inventory.extraItems", { count: extras.length })}
+            </Button>
+          )}
+          <div className="inspection-workspace">
+            <nav
+              className="inspection-index"
+              aria-label={t("inventory.sections")}
+            >
+              {visible.map((section, index) => (
+                <button
+                  type="button"
+                  key={section.id}
+                  aria-pressed={active?.id === section.id}
+                  onClick={() => setFocused(section.id)}
+                >
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {String(index + 1).padStart(2, "0")}
                   </span>
-                )}
-              </button>
-            ))}
-          </nav>
-          <div className="min-w-0">
-            {active && (
-              <SectionEditor
-                key={active.id}
-                section={active}
-                photos={photosBySection.get(active.id) ?? []}
-              />
-            )}
+                  <span>{section.section_name}</span>
+                  {section.condition_rating && (
+                    <span
+                      aria-label={t("workspace.ready")}
+                      className="ml-auto text-primary"
+                    >
+                      ✓
+                    </span>
+                  )}
+                </button>
+              ))}
+            </nav>
+            <div className="min-w-0">
+              {active && (
+                <SectionEditor
+                  key={active.id}
+                  section={active}
+                  photos={photosBySection.get(active.id) ?? []}
+                  removeEmpty={!readOnly && !hasContent(active) ? () => removeUnused(active.id) : undefined}
+                  removing={isPending}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        </>
       )}
     </div>
   );

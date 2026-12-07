@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
+import { isExtraInventoryItem } from "@/lib/inventory-items";
 import { byName } from "@/lib/utils";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { Link } from "@/i18n/navigation";
+import { InventoryPhotoSession, PhotoQueueStatus } from "@/components/inventory/photo-session";
 import { ChecklistEditor } from "@/components/inventory/checklist-editor";
 import { ReportDetails } from "@/components/inventory/report-details";
 import { ExportPdfButton } from "@/components/inventory/export-pdf-button";
@@ -182,89 +184,102 @@ export default async function ChecklistPage({
   // A comparison only means anything once both halves exist.
   const hasBoth = (siblings ?? []).length === 2;
 
+  const destinations = (areas ?? []).flatMap((area) =>
+    ((sections ?? []) as ChecklistSection[])
+      .filter((section) => section.checklist_area_id === area.id)
+      .map((section) => ({
+        id: section.id,
+        area: area.name,
+        section: section.section_name,
+        extra: isExtraInventoryItem(section) && !sectionIdsForJobs.has(section.id),
+      })),
+  );
+
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        {room && (
-          <Link
-            href={`/properties/${room.property_id}/rooms/${room.id}`}
-            className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" aria-hidden />
-            {room.name}
-          </Link>
-        )}
+    <InventoryPhotoSession destinations={destinations} photos={(photos ?? []) as ChecklistPhoto[]}>
+      <div className="flex flex-col gap-6">
+        <div>
+          {room && (
+            <Link
+              href={`/properties/${room.property_id}/rooms/${room.id}`}
+              className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+              {room.name}
+            </Link>
+          )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold">{typeLabel}</h1>
-            <Badge variant={cl.status === "completed" ? "default" : "secondary"}>
-              {cl.status === "completed"
-                ? t("inventory.statusCompleted")
-                : t("inventory.statusDraft")}
-            </Badge>
-          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold">{typeLabel}</h1>
+              <Badge variant={cl.status === "completed" ? "default" : "secondary"}>
+                {cl.status === "completed"
+                  ? t("inventory.statusCompleted")
+                  : t("inventory.statusDraft")}
+              </Badge>
+            </div>
 
-          <div className="flex flex-wrap gap-2">
-            {hasBoth && tenancy && (
-              <Button asChild variant="outline">
-                <Link href={`/inventory/compare/${tenancy.id}`}>
-                  <GitCompareArrows className="size-4" aria-hidden />
-                  {t("inventory.compare")}
-                </Link>
-              </Button>
-            )}
-            <ExportPdfButton
-              checklistId={cl.id}
-              organizationId={profile.organization_id}
-              meta={{
-                propertyName: room?.properties?.name ?? "",
-                roomName: room?.name ?? "",
-                address: room?.properties?.address ?? null,
-                type: typeLabel,
-                occupants: assigned.map((x) => `${x.first_name} ${x.surname}`),
-              }}
-              areas={(areas ?? []) as ChecklistArea[]}
-              sections={(sections ?? []) as ChecklistSection[]}
-              photos={(photos ?? []) as ChecklistPhoto[]}
-              meters={(meters ?? []) as ChecklistMeter[]}
-              keys={(keys ?? []) as ChecklistKey[]}
-              detectors={(detectors ?? []) as ChecklistDetector[]}
-              declarations={(declarations ?? []) as ChecklistDeclaration[]}
-            />
+            <div className="flex flex-wrap gap-2">
+              {hasBoth && tenancy && (
+                <Button asChild variant="outline">
+                  <Link href={`/inventory/compare/${tenancy.id}`}>
+                    <GitCompareArrows className="size-4" aria-hidden />
+                    {t("inventory.compare")}
+                  </Link>
+                </Button>
+              )}
+              <ExportPdfButton
+                checklistId={cl.id}
+                organizationId={profile.organization_id}
+                meta={{
+                  propertyName: room?.properties?.name ?? "",
+                  roomName: room?.name ?? "",
+                  address: room?.properties?.address ?? null,
+                  type: typeLabel,
+                  occupants: assigned.map((x) => `${x.first_name} ${x.surname}`),
+                }}
+                areas={(areas ?? []) as ChecklistArea[]}
+                sections={(sections ?? []) as ChecklistSection[]}
+                meters={(meters ?? []) as ChecklistMeter[]}
+                keys={(keys ?? []) as ChecklistKey[]}
+                detectors={(detectors ?? []) as ChecklistDetector[]}
+                declarations={(declarations ?? []) as ChecklistDeclaration[]}
+              />
+            </div>
           </div>
         </div>
+
+        <PhotoQueueStatus />
+
+        <ChecklistEditor
+          checklist={cl}
+          areas={(areas ?? []) as ChecklistArea[]}
+          sections={(sections ?? []) as ChecklistSection[]}
+          areaTypes={(areaTypes ?? []) as AreaType[]}
+          maintenance={
+            room
+              ? {
+                  propertyId: room.property_id,
+                  roomId: room.id,
+                  properties: (mProperties ?? []) as Property[],
+                  rooms: byName(mRooms as Room[] | null),
+                  serviceTypes: (mServiceTypes ?? []) as ServiceType[],
+                  contacts: (mContacts ?? []) as Contact[],
+                  bookedSectionIds: [...sectionIdsForJobs],
+                }
+              : undefined
+          }
+        />
+
+        <ReportDetails
+          checklistId={cl.id}
+          meters={(meters ?? []) as ChecklistMeter[]}
+          keys={(keys ?? []) as ChecklistKey[]}
+          detectors={(detectors ?? []) as ChecklistDetector[]}
+          declarations={(declarations ?? []) as ChecklistDeclaration[]}
+          readOnly={cl.status === "completed"}
+        />
       </div>
-
-      <ChecklistEditor
-        checklist={cl}
-        areas={(areas ?? []) as ChecklistArea[]}
-        sections={(sections ?? []) as ChecklistSection[]}
-        photos={(photos ?? []) as ChecklistPhoto[]}
-        areaTypes={(areaTypes ?? []) as AreaType[]}
-        maintenance={
-          room
-            ? {
-                propertyId: room.property_id,
-                roomId: room.id,
-                properties: (mProperties ?? []) as Property[],
-                rooms: byName(mRooms as Room[] | null),
-                serviceTypes: (mServiceTypes ?? []) as ServiceType[],
-                contacts: (mContacts ?? []) as Contact[],
-                bookedSectionIds: [...sectionIdsForJobs],
-              }
-            : undefined
-        }
-      />
-
-      <ReportDetails
-        checklistId={cl.id}
-        meters={(meters ?? []) as ChecklistMeter[]}
-        keys={(keys ?? []) as ChecklistKey[]}
-        detectors={(detectors ?? []) as ChecklistDetector[]}
-        declarations={(declarations ?? []) as ChecklistDeclaration[]}
-        readOnly={cl.status === "completed"}
-      />
-    </div>
+    </InventoryPhotoSession>
   );
 }

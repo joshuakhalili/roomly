@@ -10,6 +10,8 @@ import {
   completeChecklist,
 } from "@/lib/actions/inventory";
 import { AreaSections } from "./area-sections";
+import { isExtraInventoryItem } from "@/lib/inventory-items";
+import { usePhotoSession } from "./photo-session";
 import { RatingBadge } from "./rating-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +37,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { JobDialog } from "@/components/maintenance/job-dialog";
-import { Plus, Trash2, CircleCheck, Wrench } from "lucide-react";
+import { Camera, Plus, Trash2, CircleCheck, Wrench } from "lucide-react";
 import type {
   Contact,
   Property,
@@ -52,14 +54,12 @@ export function ChecklistEditor({
   checklist,
   areas,
   sections,
-  photos,
   areaTypes,
   maintenance,
 }: {
   checklist: InventoryChecklist;
   areas: ChecklistArea[];
   sections: ChecklistSection[];
-  photos: ChecklistPhoto[];
   areaTypes: AreaType[];
   /**
    * What is needed to turn a defect into a booked job without leaving the
@@ -77,6 +77,7 @@ export function ChecklistEditor({
 }) {
   const t = useTranslations();
   const router = useRouter();
+  const { photos, pending, failed, shots, openCamera } = usePhotoSession();
   const [isPending, startTransition] = useTransition();
   const [openArea, setOpenArea] = useState<string | null>(areas[0]?.id ?? null);
   const [addOpen, setAddOpen] = useState(false);
@@ -97,6 +98,9 @@ export function ChecklistEditor({
     list.push(p);
     photosBySection.set(p.checklist_section_id, list);
   }
+
+  const activeSections = activeAreaId ? sectionsByArea.get(activeAreaId) ?? [] : [];
+  const firstSection = activeSections.find((section) => !isExtraInventoryItem(section)) ?? activeSections[0];
 
   /** Summary figures per area — the Report Summary table. */
   const summary = areas.map((area) => {
@@ -197,8 +201,15 @@ export function ChecklistEditor({
 
       {/* Areas */}
       <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">{t("inventory.title")}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto font-semibold">{t("inventory.title")}</h2>
+
+          {firstSection && (
+            <Button type="button" className="min-h-11" onClick={() => openCamera(firstSection.id)}>
+              <Camera aria-hidden />
+              {t("inventory.photoMode")}
+            </Button>
+          )}
 
           <Dialog open={addOpen} onOpenChange={setAddOpen}>
             <DialogTrigger asChild>
@@ -292,6 +303,7 @@ export function ChecklistEditor({
                         variant="ghost"
                         size="sm"
                         aria-label={t("common.delete")}
+                        disabled={shots.some((shot) => shot.status !== "saved" && areaSections.some((section) => section.id === shot.sectionId))}
                       >
                         <Trash2
                           className="size-4 text-destructive"
@@ -307,6 +319,7 @@ export function ChecklistEditor({
                     areaId={area.id}
                     sections={areaSections}
                     photosBySection={photosBySection}
+                    bookedSectionIds={maintenance?.bookedSectionIds}
                     readOnly={checklist.status === "completed"}
                   />
                 </div>
@@ -393,7 +406,7 @@ export function ChecklistEditor({
               }
             })
           }
-          disabled={isPending}
+          disabled={isPending || pending > 0 || failed > 0}
         >
           <CircleCheck className="size-4" aria-hidden />
           {t("inventory.markComplete")}
